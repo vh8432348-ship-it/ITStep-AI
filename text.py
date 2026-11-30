@@ -1,8 +1,13 @@
 
-import os
 from dotenv import load_dotenv
+import os
 
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.messages import (
+    SystemMessage,
+    HumanMessage,
+    AIMessage
+)
 
 
 load_dotenv()
@@ -18,47 +23,94 @@ model = ChatGoogleGenerativeAI(
     max_retries=0
 )
 
+system_message = SystemMessage(
+    content="Ти — дружній чат-бот. Відповідай українською мовою."
+)
 
 
-
-with open("data/lesson9/return_policy.txt", "r", encoding="utf-8") as file:
-    return_policy = file.read()
+messages = [system_message]
 
 
-history = f"""Instruction:
-Ти — помічник служби підтримки магазину.
-Відповідай на запитання користувачів щодо повернення товарів.
-Керуйся правилами повернення, наведеними нижче.
-Відповідай українською мовою.
-Якщо інформації недостатньо, не вигадуй правила.
+def summarize_history(history):
 
-Правила повернення товару:
-{return_policy}
+    conversation = [
+        message for message in history
+        if not isinstance(message, SystemMessage)
+    ]
 
-"""
+    dialogue = ""
+
+    for message in conversation:
+
+        if isinstance(message, HumanMessage):
+            dialogue += f"Human: {message.content}\n"
+
+        elif isinstance(message, AIMessage):
+            dialogue += f"AI: {message.content}\n"
 
 
-print("Введіть порожній рядок для завершення діалогу.")
+    summary_prompt = f"""
+    Твоє завдання — підсумувати всю розмову
+    в декількох реченнях.
+
+    Зберігай якомога більше важливих деталей:
+    - факти;
+    - імена;
+    - числа;
+    - уподобання користувача;
+    - домовленості;
+    - контекст попередніх запитань та відповідей.
+
+    Не вигадуй інформацію та не втрачай важливі деталі.
+
+    Розмова:
+    {dialogue}
+
+    Підсумок:
+    """
+
+    summary = model.invoke(summary_prompt)
+
+    return summary.content
+
+
+print("Введіть 'exit' для завершення роботи.")
 
 
 while True:
 
     question = input("Ви: ").strip()
 
-    if not question:
-        print("Діалог завершено.")
+    if question.lower() == "exit":
+        print("До побачення!")
         break
 
+    if not question:
+        continue
+
     try:
-        prompt = history + f"Human: {question}\nAI:"
 
-        response = model.invoke(prompt)
+        messages.append(HumanMessage(content=question))
 
-        answer = response.content
+        response = model.invoke(messages)
 
-        print(f"Бот: {answer}")
+        print(f"Бот: {response.content}\n")
+        messages.append(AIMessage(content=response.content))
 
-        history = prompt + f" {answer}\n"
+
+        if len(messages) - 1 > 4:
+
+            print("Підсумовування історії...\n")
+
+            summary = summarize_history(messages)
+
+            messages = [
+                system_message,
+                AIMessage(
+                    content=f"Підсумок попередньої розмови: {summary}"
+                )
+            ]
 
     except Exception as e:
+
         print(f"Помилка: {repr(e)}")
